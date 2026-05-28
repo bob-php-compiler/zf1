@@ -593,8 +593,17 @@ class Zend_Captcha_Image extends Zend_Captcha_Word
             // safety guard
             return;
         }
+
+        // 当多个进程都运行gc的时候，会出现争抢文件的情况，限制同一时间只能有一个进程运行gc
+        $gcLockFp = fopen($imgdir . '/gc.lock', 'a');
+        if (!flock($gcLockFp, LOCK_EX | LOCK_NB)) {
+            fclose($gcLockFp);
+            return;
+        }
+
         $suffixLength = strlen($this->_suffix);
-        foreach (new DirectoryIterator($imgdir) as $file) {
+        $dit = new DirectoryIterator($imgdir);
+        foreach ($dit as $file) {
             if (!$file->isDot() && !$file->isDir()) {
                 if (file_exists($file->getPathname()) && $file->getMTime() < $expire) {
                     // only deletes files ending with $this->_suffix
@@ -604,6 +613,12 @@ class Zend_Captcha_Image extends Zend_Captcha_Word
                 }
             }
         }
+        if (defined('__BPC__')) {
+            $dit->close();
+        }
+
+        // 释放lock
+        fclose($gcLockFp);
     }
 
     /**
