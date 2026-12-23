@@ -261,9 +261,41 @@ class Zend_Mail_Protocol_Imap
                 $endPos = strpos($token, '}');
                 $chars = substr($token, 1, $endPos - 1);
                 if (is_numeric($chars)) {
-                    $token = '';
-                    while (strlen($token) < $chars) {
-                        $token .= $this->_nextLine();
+                    if (defined('__BPC__')) {
+                        // while() 字符串拼接会引发频繁GC，性能骤降，改用array()+implode，大幅改善
+                        $chars = (int)$chars;
+                        $read  = 0;
+                        $estimatedLines = intdiv($chars, 60) + 1; // imap_binary 的结果一行 60 个字符，不包括换行
+                        if ($estimatedLines > 64 * 1024) {
+                            $arrSize = 64 * 1024;
+                        } else {
+                            $arrSize = $estimatedLines;
+                        }
+                        $token = array_sized($arrSize);
+                        while ($read < $chars) {
+                            $line = $this->_nextLine();
+                            $read += strlen($line);
+                            $token[] = $line;
+                            if (count($token) == 64 * 1024) {
+                                $estimatedLines -= 64 * 1024;
+                                if ($estimatedLines > 64 * 1024) {
+                                    $arrSize = 64 * 1024;
+                                } elseif ($estimatedLines > 8) {
+                                    $arrSize = $estimatedLines;
+                                } else {
+                                    $arrSize = 8;
+                                }
+                                $tmp   = implode('', $token);
+                                $token = array_sized($arrSize);
+                                $token[] = $tmp;
+                            }
+                        }
+                        $token = implode('', $token);
+                    } else {
+                        $token = '';
+                        while (strlen($token) < $chars) {
+                            $token .= $this->_nextLine();
+                        }
                     }
                     $line = '';
                     if (strlen($token) > $chars) {
